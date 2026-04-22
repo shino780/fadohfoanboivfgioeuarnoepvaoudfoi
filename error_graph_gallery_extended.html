@@ -1,0 +1,726 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>エラー可視化グラフギャラリー 拡張版</title>
+<style>
+:root{
+  --bg:#f4f7fb;--panel:#fff;--line:#dbe4ef;--text:#192230;--muted:#667085;
+  --blue:#3275ff;--green:#1dbf73;--orange:#ff8a2a;--purple:#8a63f8;--red:#ef5a6f;
+  --teal:#19b7c6;--shadow:0 10px 24px rgba(16,24,40,.08);--radius:20px;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
+  background:linear-gradient(180deg,#f9fbff 0%,var(--bg) 100%);
+  color:var(--text)
+}
+.wrap{max-width:1500px;margin:0 auto;padding:28px 22px 44px}
+.hero h1{margin:0;font-size:38px}
+.hero p{margin:10px 0 0;color:var(--muted);line-height:1.7;font-size:15px}
+.status{display:inline-flex;margin-top:12px;padding:8px 12px;border-radius:999px;background:#eaf7ef;color:#0d7b47;font-size:12px;font-weight:800}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(140px,1fr));gap:14px;margin:22px 0}
+.kpi{background:var(--panel);border:1px solid #e7edf7;border-radius:18px;padding:16px 18px;box-shadow:var(--shadow)}
+.kpi .l{font-size:12px;color:var(--muted);margin-bottom:10px}
+.kpi .v{font-size:30px;font-weight:800}
+.kpi .s{margin-top:6px;font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(420px,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid #e7edf7;border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+.card h2{margin:0 0 6px;font-size:20px}
+.desc{margin:0 0 12px;font-size:13px;line-height:1.6;color:var(--muted)}
+.chart{height:340px;background:linear-gradient(180deg,#fcfdff 0%,#f6f9ff 100%);border:1px solid #edf2fa;border-radius:16px;overflow:hidden}
+.chart.short{height:300px}
+.chart.tall{height:380px}
+svg{width:100%;height:100%;display:block}
+.tooltip{position:fixed;z-index:20;pointer-events:none;opacity:0;background:rgba(15,23,42,.95);color:#fff;padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.5;transition:.12s ease}
+.mini{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;padding:12px}
+.mini .box{background:#fff;border:1px solid #e7edf7;border-radius:14px;padding:12px}
+.mini .box .k{font-size:12px;color:var(--muted)}
+.mini .box .v{font-size:20px;font-weight:800;margin-top:6px}
+.spark-table{padding:10px 10px 12px;overflow:auto;height:100%}
+.spark-table table{width:100%;border-collapse:collapse;font-size:12px;background:#fff}
+.spark-table th,.spark-table td{padding:8px 6px;border-bottom:1px solid #edf2fa;text-align:left;vertical-align:middle;white-space:nowrap}
+.spark-table th{position:sticky;top:0;background:#fbfdff;z-index:1;color:#475467}
+.spark-table .spark svg{width:120px;height:34px;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:-4px 0 10px}
+.legend span{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:999px}
+.footer{margin-top:18px;font-size:12px;color:var(--muted);line-height:1.7}
+@media (max-width:1100px){.grid{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(140px,1fr))}.hero h1{font-size:32px}}
+@media (max-width:640px){.kpis{grid-template-columns:1fr}.wrap{padding:18px 14px 32px}.hero h1{font-size:26px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <h1>エラー可視化グラフ サンプルHTML 拡張版</h1>
+    <p>すべて <strong>単一HTML + CSS + JavaScript</strong> だけで描画したサンプルです。<br>外部ライブラリなしで、サンプルエラーデータを集計して <strong>20種類</strong> のグラフ・表現を並べています。</p>
+    <div class="status" id="runtimeStatus">描画チェック中…</div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid">
+    <article class="card"><h2>1. エラー発生件数推移</h2><p class="desc">直近30日の日別件数を折れ線で表示。</p><div class="chart" id="lineChart"></div></article>
+    <article class="card"><h2>2. 多発エラーID パレート図</h2><p class="desc">上位エラーIDの件数と累積構成比を表示。</p><div class="chart" id="paretoChart"></div></article>
+
+    <article class="card"><h2>3. 日別エラーカレンダー</h2><p class="desc">直近12週間の日別件数をヒートマップ表示。</p><div class="chart short" id="calendarChart"></div></article>
+    <article class="card"><h2>4. 親スクリプト × ExitCode ヒートマップ</h2><p class="desc">組み合わせごとの発生件数を色の濃さで表示。</p><div class="chart short" id="heatmapChart"></div></article>
+
+    <article class="card"><h2>5. 所属 → 親スクリプト → ExitCode サンキー</h2><p class="desc">流れと偏りを件数の太さで表示。</p><div class="chart" id="sankeyChart"></div></article>
+    <article class="card"><h2>6. デザインボックス階層別内訳 サンバースト</h2><p class="desc">デザインボックス名 → タスク名 → エラーIDの階層表示。</p><div class="chart" id="sunburstChart"></div></article>
+
+    <article class="card"><h2>7. エラーID 月別順位推移</h2><p class="desc">上位エラーIDの順位変動をバンプチャートで表示。</p><div class="chart short" id="bumpChart"></div></article>
+    <article class="card"><h2>8. 親スクリプト別 今月・前月比較</h2><p class="desc">主要スクリプトの件数をダンベルで比較。</p><div class="chart short" id="dumbbellChart"></div></article>
+
+    <article class="card"><h2>9. 日別件数 管理図</h2><p class="desc">平均線と上限/下限を重ねて異常傾向を確認。</p><div class="chart" id="controlChart"></div></article>
+    <article class="card"><h2>10. 代表集計サマリー</h2><p class="desc">グラフの元になっている代表集計をカードで確認。</p><div class="chart short" id="miniPanel"></div></article>
+
+    <article class="card"><h2>11. 曜日 × 時間帯ヒートマップ</h2><p class="desc">直近30日で、何曜日の何時にエラーが起きやすいかを可視化。</p><div class="chart short" id="dowHourChart"></div></article>
+    <article class="card"><h2>12. 日別エラー件数内訳</h2><p class="desc">上位エラーIDの件数を日別の積み上げ棒で表示。</p><div class="chart" id="stackedBarChart"></div></article>
+
+    <article class="card"><h2>13. 多発エラー Top N と直近推移</h2><p class="desc">件数、影響ユーザー数、最新発生日、14日スパークラインを表示。</p><div class="chart tall" id="topSparkChart"></div></article>
+    <article class="card"><h2>14. 影響ユーザー数の推移</h2><p class="desc">日別のユニークユーザー数を折れ線で表示。</p><div class="chart" id="uniqueUsersChart"></div></article>
+
+    <article class="card"><h2>15. 期間内エラー構成比 Treemap</h2><p class="desc">親スクリプト名別の構成比を面積で表示。</p><div class="chart" id="treemapChart"></div></article>
+    <article class="card"><h2>16. 構成比の推移</h2><p class="desc">ExitCodeの週別構成比を100%積み上げで表示。</p><div class="chart" id="stacked100Chart"></div></article>
+
+    <article class="card"><h2>17. エラー発生イベント分布</h2><p class="desc">直近7日の各エラー発生を点で並べ、集中発生を可視化。</p><div class="chart short" id="eventPlotChart"></div></article>
+    <article class="card"><h2>18. 初出 / 再発 エラー比率推移</h2><p class="desc">週別に初出エラー種別数と再発エラー種別数、その再発率を表示。</p><div class="chart" id="recurrenceChart"></div></article>
+
+    <article class="card"><h2>19. 組み合わせ別エラー発生量</h2><p class="desc">親スクリプト名 × ExitCode の発生量をバブルマトリクスで表示。</p><div class="chart short" id="bubbleMatrixChart"></div></article>
+    <article class="card"><h2>20. 累積エラー件数推移</h2><p class="desc">当月と前月同期間の累積件数を比較。</p><div class="chart" id="cumulativeChart"></div></article>
+  </section>
+
+  <div class="footer">
+    サンプル前提: 直近約4か月 / 1日最大100件未満 / 実出現エラーIDは100未満を想定。<br>
+    実案件ではここに期間フィルタ、クリック連動、検索、CSV出力を足すと、そのままポータルへ拡張できます。
+  </div>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const tooltip=document.getElementById('tooltip');
+const COLORS=['#3275ff','#ff8a2a','#1dbf73','#8a63f8','#ef5a6f','#19b7c6','#10b981','#f59e0b','#4f46e5','#06b6d4','#ec4899','#14b8a6'];
+let runtimeErrors=0;
+window.addEventListener('error',()=>{runtimeErrors++;updateRuntimeStatus();});
+
+function showTip(e,html){tooltip.innerHTML=html;tooltip.style.opacity='1';tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY+12)+'px';}
+function hideTip(){tooltip.style.opacity='0';}
+function moveTip(e){tooltip.style.left=(e.clientX+12)+'px';tooltip.style.top=(e.clientY+12)+'px';}
+function addHover(node,fn){node.addEventListener('mouseenter',e=>showTip(e,fn()));node.addEventListener('mousemove',moveTip);node.addEventListener('mouseleave',hideTip);}
+
+function seeded(seed){let x=seed>>>0;return()=>((x=(1664525*x+1013904223)>>>0)/4294967296);}
+const rand=seeded(42);
+
+const DEPTS=['設計1課','設計2課','量産技術','開発支援','品質保証'];
+const USERS=Array.from({length:86},(_,i)=>'user'+String(i+1).padStart(3,'0'));
+const SCRIPTS=['ImportJob.ps1','SyncBox.ps1','RouteAssign.ps1','DataMerge.ps1','ValidateTask.ps1','NotifyError.ps1'];
+const EXITS=['0','1','2','5','255'];
+const BOXES=['BOX-A','BOX-B','BOX-C','BOX-D'];
+const TASKS=['図面取込','納品更新','差分反映','属性検証','部品展開','通知生成'];
+const ERROR_IDS=['E1001','E1002','E1010','E1205','E1300','E2011','E2088','E3004','E4020','E5009'];
+
+function pickWeighted(items,weights){
+  const total=weights.reduce((a,b)=>a+b,0);
+  let r=rand()*total;
+  for(let i=0;i<items.length;i++){r-=weights[i];if(r<=0)return items[i];}
+  return items[items.length-1];
+}
+function fmtDate(d){return d.toISOString().slice(0,10);}
+function monthKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+function weekKey(d){
+  const date=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
+  const dayNum=(date.getUTCDay()+6)%7;
+  date.setUTCDate(date.getUTCDate()-dayNum);
+  return date.toISOString().slice(0,10);
+}
+function labelDow(dayIndex){return ['日','月','火','水','木','金','土'][dayIndex];}
+function formatNum(n){return n.toLocaleString('ja-JP');}
+function sum(a){return a.reduce((x,y)=>x+y,0);}
+function mean(a){return a.length?sum(a)/a.length:0;}
+function std(a){const m=mean(a);return Math.sqrt(mean(a.map(v=>(v-m)*(v-m))));}
+function uniqueCount(rows,key){return new Set(rows.map(r=>r[key])).size;}
+function groupCount(rows,keyFn){const m=new Map();rows.forEach(r=>{const k=keyFn(r);m.set(k,(m.get(k)||0)+1);});return m;}
+function groupRows(rows,keyFn){const m=new Map();rows.forEach(r=>{const k=keyFn(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r);});return m;}
+function topEntries(map,n){return [...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,n);}
+function scale(v,d0,d1,r0,r1){if(d1===d0)return(r0+r1)/2;return r0+(v-d0)*(r1-r0)/(d1-d0);}
+function createSvg(container,w,h){container.innerHTML='';const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',`0 0 ${w} ${h}`);container.appendChild(svg);return svg;}
+function el(name,attrs={}){const n=document.createElementNS('http://www.w3.org/2000/svg',name);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));return n;}
+function t(svg,str,x,y,attrs={}){const n=el('text',Object.assign({x,y},attrs));n.textContent=str;svg.appendChild(n);return n;}
+function colorByIndex(i){return COLORS[i%COLORS.length];}
+function latestDate(rows){if(!rows.length)return '';return rows.reduce((a,b)=>a.occurredAt>b.occurredAt?a:b).occurredDay;}
+function recentDays(n){
+  const today=new Date();today.setHours(0,0,0,0);
+  const out=[];
+  for(let i=n-1;i>=0;i--){const d=new Date(today);d.setDate(today.getDate()-i);out.push(fmtDate(d));}
+  return out;
+}
+function recentWeeks(n){
+  const today=new Date();today.setHours(0,0,0,0);
+  const out=[];
+  for(let i=n-1;i>=0;i--){const d=new Date(today);d.setDate(today.getDate()-i*7);out.push(weekKey(d));}
+  return [...new Set(out)].sort();
+}
+function topValuesWithOther(rows,key,n){
+  const counts=groupCount(rows,r=>r[key]);
+  const top=[...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,n).map(d=>d[0]);
+  return {top, counts};
+}
+function stackedDataByDay(rows, dayKeys, key, topN){
+  const {top}=topValuesWithOther(rows,key,topN);
+  const categories=[...top,'その他'];
+  const byDay=new Map(dayKeys.map(d=>[d,Object.fromEntries(categories.map(c=>[c,0]))]));
+  rows.filter(r=>dayKeys.includes(r.occurredDay)).forEach(r=>{
+    const cat=top.includes(r[key])?r[key]:'その他';
+    byDay.get(r.occurredDay)[cat]+=1;
+  });
+  return {categories, byDay};
+}
+
+function generateSampleData(){
+  const out=[];
+  const today=new Date();today.setHours(0,0,0,0);
+  const start=new Date(today);start.setDate(start.getDate()-119);
+  for(let day=0;day<120;day++){
+    const d=new Date(start);d.setDate(start.getDate()+day);
+    const dow=d.getDay();
+    const seasonal=1+Math.sin(day/8)*0.8;
+    const weekdayBoost=(dow>=1&&dow<=5)?1.4:.55;
+    const spike=(day%27===9||day%41===16)?1.9:1;
+    const base=Math.max(1,Math.round((8+rand()*10)*seasonal*weekdayBoost*spike));
+    const records=Math.min(base,78);
+    for(let i=0;i<records;i++){
+      const ts=new Date(d);
+      const hour=(dow===1||dow===2||dow===3)?(8+Math.floor(rand()*11)):(9+Math.floor(rand()*10));
+      ts.setHours(hour,Math.floor(rand()*60),0,0);
+      const script=pickWeighted(SCRIPTS,[22,18,14,16,18,12]);
+      const exitCode=pickWeighted(EXITS,script==='ValidateTask.ps1'?[12,24,26,18,5]:[36,22,14,12,4]);
+      const errorId=exitCode==='0'
+        ?pickWeighted(ERROR_IDS,[4,3,2,1,1,1,1,1,1,1])
+        :pickWeighted(ERROR_IDS,[22,18,14,10,9,8,7,5,4,3]);
+      out.push({
+        occurredAt:ts,
+        occurredDay:fmtDate(ts),
+        month:monthKey(ts),
+        week:weekKey(ts),
+        dept:pickWeighted(DEPTS,[24,20,16,18,14]),
+        user:USERS[Math.floor(rand()*USERS.length)],
+        script,
+        exitCode,
+        errorId,
+        designBox:BOXES[Math.floor(rand()*BOXES.length)],
+        task:TASKS[Math.floor(rand()*TASKS.length)],
+      });
+    }
+  }
+  return out.sort((a,b)=>a.occurredAt-b.occurredAt);
+}
+
+const data=generateSampleData();
+
+function updateRuntimeStatus(){
+  const el=document.getElementById('runtimeStatus');
+  if(runtimeErrors>0){
+    el.textContent='描画エラー '+runtimeErrors+'件';
+    el.style.background='#fde9ec';el.style.color='#b4233b';
+  }else{
+    el.textContent='描画正常: HTML/CSS/JSのみで20グラフ表示中';
+    el.style.background='#eaf7ef';el.style.color='#0d7b47';
+  }
+  document.body.setAttribute('data-runtime-errors',String(runtimeErrors));
+}
+
+function renderKpis(){
+  const total=data.length;
+  const today=fmtDate(new Date());
+  const todayCount=data.filter(d=>d.occurredDay===today).length;
+  const from=new Date();from.setHours(0,0,0,0);from.setDate(from.getDate()-6);
+  const last7=data.filter(d=>d.occurredAt>=from).length;
+  const topScript=topEntries(groupCount(data,d=>d.script),1)[0];
+  const topError=topEntries(groupCount(data,d=>d.errorId),1)[0];
+  document.getElementById('kpis').innerHTML=[
+    ['総エラー件数',formatNum(total),'サンプル全件'],
+    ['本日発生件数',formatNum(todayCount),'当日0:00以降'],
+    ['直近7日件数',formatNum(last7),'過去7日'],
+    ['出現エラーID数',formatNum(uniqueCount(data,'errorId')),'期間内実出現'],
+    ['影響ユーザー数',formatNum(uniqueCount(data,'user')),topScript?topScript[0].replace('.ps1',''):'-'],
+    ['最多エラーID',topError?topError[0]:'-',topError?formatNum(topError[1])+'件':'']
+  ].map(r=>`<div class="kpi"><div class="l">${r[0]}</div><div class="v">${r[1]}</div><div class="s">${r[2]}</div></div>`).join('');
+}
+
+function renderLine(){
+  const svg=createSvg(document.getElementById('lineChart'),680,340),m={t:22,r:24,b:38,l:46};
+  const days=recentDays(30),counts=groupCount(data.filter(r=>days.includes(r.occurredDay)),r=>r.occurredDay),vals=days.map(d=>counts.get(d)||0);
+  const max=Math.max(...vals,5),w=680-m.l-m.r,h=340-m.t-m.b;
+  for(let i=0;i<=4;i++){
+    const y=m.t+h-h*i/4;svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));
+    t(svg,String(Math.round(max*i/4)),10,y+4,{fill:'#667085','font-size':'11'});
+  }
+  let pts='';
+  vals.forEach((v,i)=>{
+    const x=m.l+i*(w/(vals.length-1)),y=m.t+h-scale(v,0,max,0,h);pts+=`${x},${y} `;
+    const c=el('circle',{cx:x,cy:y,r:4.5,fill:'#3275ff',stroke:'#fff','stroke-width':'2'});
+    addHover(c,()=>`<strong>${days[i]}</strong><br>件数: ${formatNum(v)}`);svg.appendChild(c);
+    if(i%4===0||i===vals.length-1)t(svg,days[i].slice(5),x-10,m.t+h+22,{fill:'#667085','font-size':'11'});
+  });
+  svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:'#3275ff','stroke-width':'3'}));
+}
+
+function renderPareto(){
+  const svg=createSvg(document.getElementById('paretoChart'),680,340),m={t:24,r:44,b:72,l:40};
+  const entries=topEntries(groupCount(data,d=>d.errorId),8),vals=entries.map(d=>d[1]),labels=entries.map(d=>d[0]),total=sum(vals),cum=[];let run=0;vals.forEach(v=>{run+=v;cum.push(run/total*100);});
+  const max=Math.max(...vals,1),w=680-m.l-m.r,h=340-m.t-m.b,bw=Math.min(50,w/vals.length*0.55);
+  for(let i=0;i<=4;i++){
+    const y=m.t+h-h*i/4;svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));
+    t(svg,String(Math.round(max*i/4)),10,y+4,{fill:'#667085','font-size':'11'});
+    t(svg,String(i*25)+'%',650,y+4,{fill:'#667085','font-size':'11'});
+  }
+  let pts='';
+  vals.forEach((v,i)=>{
+    const x=m.l+i*(w/vals.length)+(w/vals.length-bw)/2,y=m.t+h-scale(v,0,max,0,h);
+    const rect=el('rect',{x,y,width:bw,height:m.t+h-y,rx:8,fill:colorByIndex(i)});
+    addHover(rect,()=>`<strong>${labels[i]}</strong><br>件数: ${formatNum(v)}<br>累積比率: ${cum[i].toFixed(1)}%`);svg.appendChild(rect);
+    t(svg,labels[i],x+bw/2-18,m.t+h+22,{fill:'#667085','font-size':'11'});
+    const lx=x+bw/2,ly=m.t+h-scale(cum[i],0,100,0,h);pts+=`${lx},${ly} `;
+    const c=el('circle',{cx:lx,cy:ly,r:4,fill:'#111827',stroke:'#fff','stroke-width':'1.5'});svg.appendChild(c);
+  });
+  svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:'#111827','stroke-width':'2.5'}));
+}
+
+function renderCalendar(){
+  const svg=createSvg(document.getElementById('calendarChart'),680,300),days=recentDays(84);
+  const counts=groupCount(data.filter(r=>days.includes(r.occurredDay)),r=>r.occurredDay),max=Math.max(...[...counts.values()],1);
+  const cellW=14,cellH=18,startX=56,startY=32;
+  ['月','火','水','木','金','土','日'].forEach((d,i)=>t(svg,d,18,startY+i*cellH+13,{fill:'#667085','font-size':'11'}));
+  for(let w=0;w<12;w++)t(svg,'W'+String(w+1),startX+w*cellW*1.35,18,{fill:'#667085','font-size':'10'});
+  days.forEach((day,idx)=>{
+    const date=new Date(day),dow=(date.getDay()+6)%7,week=Math.floor(idx/7),value=counts.get(day)||0;
+    const c=Math.round(scale(value,0,max,240,80));
+    const rect=el('rect',{x:startX+week*cellW*1.35,y:startY+dow*cellH,width:12,height:14,rx:3,fill:`rgb(${c},${245-c/4},255)`});
+    addHover(rect,()=>`<strong>${day}</strong><br>件数: ${formatNum(value)}`);svg.appendChild(rect);
+  });
+}
+
+function renderHeatmap(){
+  const svg=createSvg(document.getElementById('heatmapChart'),680,300),topScripts=topEntries(groupCount(data,d=>d.script),5).map(d=>d[0]),topExits=topEntries(groupCount(data,d=>d.exitCode),5).map(d=>d[0]);
+  const matrix={},vals=[];
+  topScripts.forEach(s=>{matrix[s]={};topExits.forEach(e=>{const v=data.filter(d=>d.script===s&&d.exitCode===e).length;matrix[s][e]=v;vals.push(v);});});
+  const max=Math.max(...vals,1),m={t:34,l:110,r:18,b:26},cw=92,ch=36;
+  topExits.forEach((e,i)=>t(svg,e,m.l+i*cw+32,22,{fill:'#667085','font-size':'12','font-weight':'700'}));
+  topScripts.forEach((s,row)=>{
+    t(svg,s.replace('.ps1',''),8,m.t+row*ch+22,{fill:'#667085','font-size':'11'});
+    topExits.forEach((e,col)=>{
+      const v=matrix[s][e],ratio=v/max,fill=`rgba(50,117,255,${0.16+ratio*0.8})`;
+      const r=el('rect',{x:m.l+col*cw,y:m.t+row*ch,width:cw-8,height:ch-8,rx:8,fill});
+      addHover(r,()=>`<strong>${s}</strong><br>ExitCode: ${e}<br>件数: ${formatNum(v)}`);svg.appendChild(r);
+      t(svg,String(v),m.l+col*cw+28,m.t+row*ch+22,{fill:ratio>.62?'#fff':'#234','font-size':'12','font-weight':'700'});
+    });
+  });
+}
+
+function renderSankey(){
+  const svg=createSvg(document.getElementById('sankeyChart'),680,340),W=680,H=340,top=26,bottom=20,colX=[72,310,564];
+  const stage1=topEntries(groupCount(data,d=>d.dept),4).map(d=>d[0]),stage2=topEntries(groupCount(data,d=>d.script),4).map(d=>d[0]),stage3=topEntries(groupCount(data,d=>d.exitCode),4).map(d=>d[0]);
+  const links12=new Map(),links23=new Map();
+  data.forEach(r=>{
+    const s1=stage1.includes(r.dept)?r.dept:'その他',s2=stage2.includes(r.script)?r.script:'その他',s3=stage3.includes(r.exitCode)?r.exitCode:'その他';
+    links12.set(s1+'__'+s2,(links12.get(s1+'__'+s2)||0)+1);links23.set(s2+'__'+s3,(links23.get(s2+'__'+s3)||0)+1);
+  });
+  const stage2Full=[...new Set([...stage2,'その他'])].filter(v=>[...links12.keys()].some(k=>k.endsWith('__'+v))||[...links23.keys()].some(k=>k.startsWith(v+'__')));
+  const stage3Full=[...new Set([...stage3,'その他'])].filter(v=>[...links23.keys()].some(k=>k.endsWith('__'+v)));
+  function build(values,idx,getCount){
+    const total=sum(values.map(v=>getCount(v))),gap=12,usable=H-top-bottom-gap*(values.length-1);let y=top;
+    return values.map(v=>{const h=total?Math.max(20,usable*getCount(v)/total):20;const n={stage:idx,name:v,x:colX[idx],y,w:24,h,value:getCount(v),inOffset:0,outOffset:0};y+=h+gap;return n;});
+  }
+  const s1=build(stage1,0,v=>data.filter(d=>d.dept===v).length);
+  const s2=build(stage2Full,1,v=>[...links12.entries()].filter(([k])=>k.endsWith('__'+v)).reduce((a,[,n])=>a+n,0));
+  const s3=build(stage3Full,2,v=>[...links23.entries()].filter(([k])=>k.endsWith('__'+v)).reduce((a,[,n])=>a+n,0));
+  const by=[Object.fromEntries(s1.map(n=>[n.name,n])),Object.fromEntries(s2.map(n=>[n.name,n])),Object.fromEntries(s3.map(n=>[n.name,n]))];
+  function draw(map,a,b,color){
+    [...map.entries()].sort((x,y)=>y[1]-x[1]).forEach(([k,val])=>{
+      const [sn,tn]=k.split('__'),s=by[a][sn],tgt=by[b][tn]; if(!s||!tgt)return;
+      const sh=Math.max(2,val/Math.max(s.value,1)*s.h),th=Math.max(2,val/Math.max(tgt.value,1)*tgt.h);
+      const sy=s.y+s.outOffset+sh/2,ty=tgt.y+tgt.inOffset+th/2;
+      s.outOffset+=sh;tgt.inOffset+=th;
+      const p=el('path',{d:`M ${s.x+s.w} ${sy} C ${s.x+100} ${sy}, ${tgt.x-100} ${ty}, ${tgt.x} ${ty}`,fill:'none',stroke:color,'stroke-width':Math.max(2,Math.min(sh,th)),'stroke-linecap':'round',opacity:'0.34'});
+      addHover(p,()=>`<strong>${sn}</strong> → <strong>${tn}</strong><br>件数: ${formatNum(val)}`);svg.appendChild(p);
+    });
+  }
+  draw(links12,0,1,'#79a6ff');draw(links23,1,2,'#1dbf73');
+  [...s1,...s2,...s3].forEach((n,i)=>{
+    const fill=i<s1.length?'#3275ff':i<s1.length+s2.length?'#1dbf73':'#ff8a2a';
+    svg.appendChild(el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:8,fill,opacity:'0.92'}));
+    t(svg,n.name.replace('.ps1',''),n.x+n.w+8,n.y+n.h/2+4,{fill:'#334155','font-size':'12'});
+  });
+  t(svg,'所属',72,16,{fill:'#667085','font-size':'12','font-weight':'700'});
+  t(svg,'親スクリプト名',288,16,{fill:'#667085','font-size':'12','font-weight':'700'});
+  t(svg,'ExitCode',544,16,{fill:'#667085','font-size':'12','font-weight':'700'});
+}
+
+function buildHierarchy(rows){
+  const root={name:'root',value:rows.length,children:[]},byBox=new Map();
+  rows.forEach(r=>{if(!byBox.has(r.designBox))byBox.set(r.designBox,[]);byBox.get(r.designBox).push(r);});
+  [...byBox.entries()].sort((a,b)=>b[1].length-a[1].length).slice(0,4).forEach(([box,boxRows])=>{
+    const boxNode={name:box,value:boxRows.length,children:[]},byTask=new Map();
+    boxRows.forEach(r=>{if(!byTask.has(r.task))byTask.set(r.task,[]);byTask.get(r.task).push(r);});
+    [...byTask.entries()].sort((a,b)=>b[1].length-a[1].length).slice(0,3).forEach(([task,taskRows])=>{
+      const taskNode={name:task,value:taskRows.length,children:[]};
+      topEntries(groupCount(taskRows,d=>d.errorId),3).forEach(([err,count])=>taskNode.children.push({name:err,value:count,children:[]}));
+      boxNode.children.push(taskNode);
+    });
+    root.children.push(boxNode);
+  });
+  return root;
+}
+function arcPath(cx,cy,r0,r1,a0,a1){
+  const large=(a1-a0)>Math.PI?1:0,p=(r,a)=>[cx+Math.cos(a)*r,cy+Math.sin(a)*r];
+  const [x0,y0]=p(r1,a0),[x1,y1]=p(r1,a1),[x2,y2]=p(r0,a1),[x3,y3]=p(r0,a0);
+  return `M ${x0} ${y0} A ${r1} ${r1} 0 ${large} 1 ${x1} ${y1} L ${x2} ${y2} A ${r0} ${r0} 0 ${large} 0 ${x3} ${y3} Z`;
+}
+function renderSunburst(){
+  const svg=createSvg(document.getElementById('sunburstChart'),680,340),h=buildHierarchy(data),cx=340,cy=176,levels=[[32,76],[80,126],[130,166]],paths=[];
+  function walk(node,depth,a0,a1,pIndex){
+    if(depth>0){const [r0,r1]=levels[depth-1];paths.push({node,depth,a0,a1,r0,r1,color:COLORS[(pIndex+depth*2)%COLORS.length]});}
+    if(!node.children||!node.children.length||depth>=3)return;
+    let angle=a0; const total=sum(node.children.map(c=>c.value));
+    node.children.forEach((child,idx)=>{const span=(a1-a0)*(child.value/total);walk(child,depth+1,angle,angle+span,pIndex+idx);angle+=span;});
+  }
+  walk(h,0,-Math.PI/2,Math.PI*1.5,0);
+  paths.forEach(p=>{
+    const path=el('path',{d:arcPath(cx,cy,p.r0,p.r1,p.a0,p.a1),fill:p.color,opacity:(0.84-p.depth*0.07),stroke:'#fff','stroke-width':'1.2'});
+    addHover(path,()=>`<strong>${p.node.name}</strong><br>件数: ${formatNum(p.node.value)}`);svg.appendChild(path);
+    if((p.a1-p.a0)>0.28){
+      const mid=(p.a0+p.a1)/2,rr=(p.r0+p.r1)/2;
+      t(svg,p.node.name,cx+Math.cos(mid)*rr-18,cy+Math.sin(mid)*rr+4,{fill:'#fff','font-size':'11','font-weight':'700'});
+    }
+  });
+  svg.appendChild(el('circle',{cx,cy,r:28,fill:'#fff',stroke:'#e8eef8'}));
+  t(svg,'全体',cx-12,cy+4,{fill:'#2f3b4c','font-size':'13','font-weight':'700'});
+}
+
+function renderBump(){
+  const svg=createSvg(document.getElementById('bumpChart'),680,300),months=[...new Set(data.map(d=>d.month))].sort().slice(-4),topIds=topEntries(groupCount(data.filter(d=>months.includes(d.month)),d=>d.errorId),5).map(d=>d[0]),ranks={};
+  months.forEach(m=>{
+    const rows=[...groupCount(data.filter(d=>d.month===m),d=>d.errorId).entries()].sort((a,b)=>b[1]-a[1]);
+    ranks[m]={}; rows.forEach((r,idx)=>ranks[m][r[0]]=idx+1);
+  });
+  const m={t:24,l:90,r:70,b:30},w=680-m.l-m.r,h=300-m.t-m.b;
+  months.forEach((mo,i)=>t(svg,mo.slice(5)+'月',m.l+i*(w/(months.length-1))-12,22,{fill:'#506072','font-size':'12','font-weight':'700'}));
+  [1,2,3,4,5].forEach(r=>t(svg,String(r)+'位',48,m.t+(r-1)*(h/4)+4,{fill:'#667085','font-size':'11'}));
+  topIds.forEach((id,idx)=>{
+    let pts='';
+    months.forEach((mo,i)=>{
+      const rank=ranks[mo][id]||6,x=m.l+i*(w/(months.length-1)),y=m.t+(rank-1)*(h/4);pts+=`${x},${y} `;
+      const c=el('circle',{cx:x,cy:y,r:5,fill:colorByIndex(idx),stroke:'#fff','stroke-width':'2'});
+      addHover(c,()=>`<strong>${id}</strong><br>${mo}<br>順位: ${rank}位`);svg.appendChild(c);
+      if(i===months.length-1)t(svg,id,x+10,y+4,{fill:colorByIndex(idx),'font-size':'12','font-weight':'700'});
+    });
+    svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:colorByIndex(idx),'stroke-width':'3'}));
+  });
+}
+
+function renderDumbbell(){
+  const svg=createSvg(document.getElementById('dumbbellChart'),680,300),months=[...new Set(data.map(d=>d.month))].sort(),current=months[months.length-1],prev=months[months.length-2],
+        scripts=topEntries(groupCount(data.filter(d=>d.month===current||d.month===prev),d=>d.script),6).map(d=>d[0]),
+        rows=scripts.map(s=>({name:s,prev:data.filter(d=>d.month===prev&&d.script===s).length,curr:data.filter(d=>d.month===current&&d.script===s).length})),
+        max=Math.max(1,...rows.flatMap(r=>[r.prev,r.curr])),m={t:24,l:130,r:40,b:30},w=680-m.l-m.r,h=300-m.t-m.b;
+  t(svg,prev+' → '+current,m.l,18,{fill:'#667085','font-size':'12','font-weight':'700'});
+  rows.forEach((r,idx)=>{
+    const y=m.t+idx*(h/((rows.length-1)||1)),x1=m.l+scale(r.prev,0,max,0,w),x2=m.l+scale(r.curr,0,max,0,w);
+    t(svg,r.name.replace('.ps1',''),12,y+4,{fill:'#435064','font-size':'12'});
+    svg.appendChild(el('line',{x1,y1:y,x2,y2:y,stroke:'#c9d4e4','stroke-width':'4','stroke-linecap':'round'}));
+    const c1=el('circle',{cx:x1,cy:y,r:6,fill:'#8a63f8'}),c2=el('circle',{cx:x2,cy:y,r:6,fill:'#ff8a2a'});
+    addHover(c1,()=>`<strong>${r.name}</strong><br>${prev}: ${formatNum(r.prev)}`);addHover(c2,()=>`<strong>${r.name}</strong><br>${current}: ${formatNum(r.curr)}`);
+    svg.appendChild(c1);svg.appendChild(c2);
+    t(svg,String(r.prev),x1-8,y-10,{fill:'#8a63f8','font-size':'11'});
+    t(svg,String(r.curr),x2-8,y-10,{fill:'#ff8a2a','font-size':'11'});
+  });
+}
+
+function renderControl(){
+  const svg=createSvg(document.getElementById('controlChart'),680,340),m={t:24,r:24,b:38,l:46},days=recentDays(30),
+        counts=groupCount(data.filter(r=>days.includes(r.occurredDay)),r=>r.occurredDay),vals=days.map(d=>counts.get(d)||0),
+        avg=mean(vals),sigma=std(vals),ucl=avg+3*sigma,lcl=Math.max(0,avg-3*sigma),max=Math.max(...vals,Math.ceil(ucl),5),w=680-m.l-m.r,h=340-m.t-m.b;
+  for(let i=0;i<=4;i++){
+    const y=m.t+h-h*i/4;svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));
+    t(svg,String(Math.round(max*i/4)),12,y+4,{fill:'#667085','font-size':'11'});
+  }
+  const yOf=v=>m.t+h-scale(v,0,max,0,h);
+  [['平均',avg,'#8a63f8'],['UCL',ucl,'#ef5a6f'],['LCL',lcl,'#10b981']].forEach(([name,val,color])=>{
+    const y=yOf(val);svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:color,'stroke-dasharray':'6 5'}));
+    t(svg,name+' '+val.toFixed(1),m.l+w-86,y-6,{fill:color,'font-size':'11','font-weight':'700'});
+  });
+  let pts='';
+  vals.forEach((v,i)=>{
+    const x=m.l+i*(w/(vals.length-1)),y=yOf(v);pts+=`${x},${y} `;
+    const c=el('circle',{cx:x,cy:y,r:4.5,fill:v>ucl?'#ef5a6f':'#3275ff',stroke:'#fff','stroke-width':'2'});
+    addHover(c,()=>`<strong>${days[i]}</strong><br>件数: ${formatNum(v)}${v>ucl?'<br>UCL超過':''}`);svg.appendChild(c);
+    if(i%5===0||i===vals.length-1)t(svg,days[i].slice(5),x-10,m.t+h+22,{fill:'#667085','font-size':'11'});
+  });
+  svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:'#3275ff','stroke-width':'3'}));
+}
+
+function renderMini(){
+  const root=document.getElementById('miniPanel');
+  const topErr=topEntries(groupCount(data,d=>d.errorId),4),topScript=topEntries(groupCount(data,d=>d.script),4);
+  root.innerHTML='<div class="mini">'+[
+    ...topErr.map(([k,v])=>['多発エラーID',k,v+'件']),
+    ...topScript.map(([k,v])=>['多発スクリプト',k.replace('.ps1',''),v+'件'])
+  ].map(r=>`<div class="box"><div class="k">${r[0]}</div><div class="v">${r[1]}</div><div class="k">${r[2]}</div></div>`).join('')+'</div>';
+}
+
+function renderDowHour(){
+  const svg=createSvg(document.getElementById('dowHourChart'),680,300),days=recentDays(30),
+        rows=data.filter(r=>days.includes(r.occurredDay)),max=Math.max(1,...[...Array(7*24)].map((_,i)=>{
+          const dow=Math.floor(i/24),hr=i%24;
+          return rows.filter(r=>((r.occurredAt.getDay()+6)%7)===dow&&r.occurredAt.getHours()===hr).length;
+        })),
+        m={t:28,l:54,r:18,b:26},cw=24,ch=30;
+  for(let h=0;h<24;h++)t(svg,String(h),m.l+h*cw+6,18,{fill:'#667085','font-size':'11'});
+  ['月','火','水','木','金','土','日'].forEach((d,i)=>t(svg,d,18,m.t+i*ch+18,{fill:'#667085','font-size':'12','font-weight':'700'}));
+  for(let dow=0;dow<7;dow++){
+    for(let hr=0;hr<24;hr++){
+      const v=rows.filter(r=>((r.occurredAt.getDay()+6)%7)===dow&&r.occurredAt.getHours()===hr).length;
+      const ratio=v/max; const fill=`rgba(50,117,255,${0.08+ratio*0.88})`;
+      const rect=el('rect',{x:m.l+hr*cw,y:m.t+dow*ch,width:cw-4,height:ch-6,rx:6,fill});
+      addHover(rect,()=>`<strong>${['月','火','水','木','金','土','日'][dow]}曜 ${hr}:00台</strong><br>件数: ${formatNum(v)}`);
+      svg.appendChild(rect);
+      if(v>0)t(svg,String(v),m.l+hr*cw+5,m.t+dow*ch+18,{fill:ratio>.55?'#fff':'#254','font-size':'10','font-weight':'700'});
+    }
+  }
+}
+
+function renderStackedBar(){
+  const svg=createSvg(document.getElementById('stackedBarChart'),680,340),days=recentDays(14),m={t:24,l:46,r:20,b:38},
+        {categories,byDay}=stackedDataByDay(data,days,'errorId',5),totals=days.map(d=>sum(categories.map(c=>byDay.get(d)[c]))),
+        max=Math.max(...totals,5),w=680-m.l-m.r,h=340-m.t-m.b,bw=Math.min(26,w/days.length*0.75);
+  categories.forEach((c,i)=>{ if(i<6){} });
+  const legend=document.createElement('div'); legend.className='legend';
+  legend.innerHTML=categories.map((c,i)=>`<span><i style="background:${i===categories.length-1?'#cbd5e1':colorByIndex(i)}"></i>${c}</span>`).join('');
+  const holder=document.getElementById('stackedBarChart'); holder.prepend(legend);
+  const oldSvg=holder.querySelector('svg'); if(oldSvg!==svg){} // silence
+  for(let i=0;i<=4;i++){
+    const y=m.t+h-h*i/4;svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));
+    t(svg,String(Math.round(max*i/4)),12,y+4,{fill:'#667085','font-size':'11'});
+  }
+  days.forEach((day,idx)=>{
+    const x=m.l+idx*(w/days.length)+(w/days.length-bw)/2; let base=0;
+    categories.forEach((cat,i)=>{
+      const v=byDay.get(day)[cat]; if(!v) return;
+      const y1=m.t+h-scale(base+v,0,max,0,h), y0=m.t+h-scale(base,0,max,0,h), height=y0-y1;
+      const fill=i===categories.length-1?'#cbd5e1':colorByIndex(i);
+      const rect=el('rect',{x,y:y1,width:bw,height,rx:height>10?4:1,fill});
+      addHover(rect,()=>`<strong>${day}</strong><br>${cat}<br>件数: ${formatNum(v)}`);svg.appendChild(rect);
+      base+=v;
+    });
+    t(svg,day.slice(5),x-8,m.t+h+22,{fill:'#667085','font-size':'10'});
+  });
+}
+
+function renderTopSpark(){
+  const root=document.getElementById('topSparkChart');
+  const days=recentDays(14), top=topEntries(groupCount(data,d=>d.errorId),10).map(d=>d[0]);
+  const rows=top.map(id=>{
+    const subset=data.filter(r=>r.errorId===id);
+    const byDay=groupCount(subset.filter(r=>days.includes(r.occurredDay)),r=>r.occurredDay);
+    const vals=days.map(d=>byDay.get(d)||0);
+    return {id,count:subset.length,users:uniqueCount(subset,'user'),latest:latestDate(subset),vals};
+  });
+  root.innerHTML = `<div class="spark-table"><table><thead><tr><th>エラーID</th><th>件数</th><th>影響ユーザー</th><th>最新発生日</th><th>14日推移</th></tr></thead><tbody>${
+    rows.map((r,idx)=>{
+      const max=Math.max(...r.vals,1), w=120, h=34;
+      const pts=r.vals.map((v,i)=>`${i*(w/(r.vals.length-1))},${h-4-scale(v,0,max,0,h-10)}`).join(' ');
+      return `<tr>
+        <td><strong style="color:${colorByIndex(idx)}">${r.id}</strong></td>
+        <td>${formatNum(r.count)}</td>
+        <td>${formatNum(r.users)}</td>
+        <td>${r.latest}</td>
+        <td class="spark"><svg viewBox="0 0 ${w} ${h}">
+          <polyline points="${pts}" fill="none" stroke="${colorByIndex(idx)}" stroke-width="2.5"></polyline>
+          ${r.vals.map((v,i)=>`<circle cx="${i*(w/(r.vals.length-1))}" cy="${h-4-scale(v,0,max,0,h-10)}" r="2.5" fill="${colorByIndex(idx)}"></circle>`).join('')}
+        </svg></td>
+      </tr>`;
+    }).join('')
+  }</tbody></table></div>`;
+}
+
+function renderUniqueUsers(){
+  const svg=createSvg(document.getElementById('uniqueUsersChart'),680,340),m={t:24,r:24,b:38,l:46},days=recentDays(30),
+        vals=days.map(d=>uniqueCount(data.filter(r=>r.occurredDay===d),'user')),
+        max=Math.max(...vals,5),w=680-m.l-m.r,h=340-m.t-m.b;
+  for(let i=0;i<=4;i++){const y=m.t+h-h*i/4;svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));t(svg,String(Math.round(max*i/4)),12,y+4,{fill:'#667085','font-size':'11'});}
+  let pts=''; vals.forEach((v,i)=>{const x=m.l+i*(w/(vals.length-1)),y=m.t+h-scale(v,0,max,0,h);pts+=`${x},${y} `;
+    const c=el('circle',{cx:x,cy:y,r:4.5,fill:'#10b981',stroke:'#fff','stroke-width':'2'}); addHover(c,()=>`<strong>${days[i]}</strong><br>ユニークユーザー数: ${formatNum(v)}`); svg.appendChild(c);
+    if(i%5===0||i===vals.length-1)t(svg,days[i].slice(5),x-10,m.t+h+22,{fill:'#667085','font-size':'11'});
+  });
+  svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:'#10b981','stroke-width':'3'}));
+}
+
+function renderTreemap(){
+  const svg=createSvg(document.getElementById('treemapChart'),680,340),entries=topEntries(groupCount(data,d=>d.script),7);
+  const total=sum(entries.map(d=>d[1])),m={x:12,y:12,w:656,h:316};
+  let x=m.x,y=m.y,w=m.w,h=m.h,vertical=true;
+  entries.forEach(([name,value],idx)=>{
+    const ratio=value/total;
+    let rw, rh;
+    if(vertical){rw=Math.max(50, w*ratio/(sum(entries.slice(idx).map(d=>d[1]))/total)); rh=h;}
+    else{rh=Math.max(44, h*ratio/(sum(entries.slice(idx).map(d=>d[1]))/total)); rw=w;}
+    const rect=el('rect',{x,y,width:rw,height:rh,rx:12,fill:colorByIndex(idx),opacity:'0.92'});
+    addHover(rect,()=>`<strong>${name}</strong><br>件数: ${formatNum(value)}<br>構成比: ${(value/total*100).toFixed(1)}%`);
+    svg.appendChild(rect);
+    t(svg,name.replace('.ps1',''),x+14,y+24,{fill:'#fff','font-size':'14','font-weight':'700'});
+    t(svg,formatNum(value)+'件',x+14,y+44,{fill:'rgba(255,255,255,.92)','font-size':'12'});
+    if(vertical){x+=rw;w-=rw;}else{y+=rh;h-=rh;}
+    vertical=!vertical;
+  });
+}
+
+function renderStacked100(){
+  const svg=createSvg(document.getElementById('stacked100Chart'),680,340),weeks=recentWeeks(8),m={t:24,l:46,r:20,b:38},
+        exits=topEntries(groupCount(data,d=>d.exitCode),4).map(d=>d[0]),cats=[...exits,'その他'],w=680-m.l-m.r,h=340-m.t-m.b,bw=Math.min(46,w/weeks.length*0.65);
+  const legend=document.createElement('div'); legend.className='legend';
+  legend.innerHTML=cats.map((c,i)=>`<span><i style="background:${i===cats.length-1?'#cbd5e1':colorByIndex(i)}"></i>${c}</span>`).join('');
+  const holder=document.getElementById('stacked100Chart'); holder.prepend(legend);
+  [0,25,50,75,100].forEach(v=>{
+    const y=m.t+h-scale(v,0,100,0,h); svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));
+    t(svg,v+'%',10,y+4,{fill:'#667085','font-size':'11'});
+  });
+  weeks.forEach((week,idx)=>{
+    const subset=data.filter(r=>r.week===week);
+    const total=subset.length||1;
+    const counts=Object.fromEntries(cats.map(c=>[c,0]));
+    subset.forEach(r=>{const cat=exits.includes(r.exitCode)?r.exitCode:'その他';counts[cat]+=1;});
+    const x=m.l+idx*(w/weeks.length)+(w/weeks.length-bw)/2; let base=0;
+    cats.forEach((cat,i)=>{
+      const pct=counts[cat]/total*100; if(!pct) return;
+      const y1=m.t+h-scale(base+pct,0,100,0,h),y0=m.t+h-scale(base,0,100,0,h),height=y0-y1;
+      const rect=el('rect',{x,y:y1,width:bw,height,rx:height>10?4:1,fill:i===cats.length-1?'#cbd5e1':colorByIndex(i)});
+      addHover(rect,()=>`<strong>${week}</strong><br>ExitCode ${cat}<br>構成比: ${pct.toFixed(1)}%<br>件数: ${formatNum(counts[cat])}`);svg.appendChild(rect);
+      base+=pct;
+    });
+    t(svg,week.slice(5),x-6,m.t+h+22,{fill:'#667085','font-size':'10'});
+  });
+}
+
+function renderEventPlot(){
+  const svg=createSvg(document.getElementById('eventPlotChart'),680,300),days=recentDays(7),subset=data.filter(r=>days.includes(r.occurredDay)),
+        topIds=topEntries(groupCount(subset,d=>d.errorId),8).map(d=>d[0]),m={t:20,l:96,r:18,b:34},w=680-m.l-m.r,h=300-m.t-m.b;
+  topIds.forEach((id,i)=>t(svg,id,12,m.t+i*(h/((topIds.length-1)||1))+4,{fill:'#667085','font-size':'11'}));
+  days.forEach((day,i)=>{const x=m.l+i*(w/(days.length-1));t(svg,day.slice(5),x-12,m.t+h+22,{fill:'#667085','font-size':'11'});svg.appendChild(el('line',{x1:x,y1:m.t,x2:x,y2:m.t+h,stroke:'#f1f5f9'}));});
+  subset.filter(r=>topIds.includes(r.errorId)).forEach(r=>{
+    const x=m.l+((r.occurredAt.getTime()-new Date(days[0]).getTime())/(new Date(days[days.length-1]).getTime()-new Date(days[0]).getTime()))*w;
+    const y=m.t+topIds.indexOf(r.errorId)*(h/((topIds.length-1)||1));
+    const c=el('circle',{cx:x,cy:y,r:3.8,fill:colorByIndex(topIds.indexOf(r.errorId)),opacity:'0.88'});
+    addHover(c,()=>`<strong>${r.errorId}</strong><br>${r.occurredDay} ${String(r.occurredAt.getHours()).padStart(2,'0')}:${String(r.occurredAt.getMinutes()).padStart(2,'0')}<br>${r.script}`);svg.appendChild(c);
+  });
+}
+
+function renderRecurrence(){
+  const svg=createSvg(document.getElementById('recurrenceChart'),680,340),weeks=[...new Set(data.map(d=>d.week))].sort().slice(-12),m={t:24,l:46,r:42,b:38},w=680-m.l-m.r,h=340-m.t-m.b,bw=Math.min(28,w/weeks.length*0.55);
+  const firstSeen=new Map();
+  data.forEach(r=>{if(!firstSeen.has(r.errorId))firstSeen.set(r.errorId,r.week);});
+  const rows=weeks.map(week=>{
+    const ids=[...new Set(data.filter(r=>r.week===week).map(r=>r.errorId))];
+    let fresh=0,recur=0;
+    ids.forEach(id=>{if(firstSeen.get(id)===week)fresh++; else recur++;});
+    return {week,fresh,recur,rate:ids.length?recur/ids.length*100:0};
+  });
+  const max=Math.max(5,...rows.map(r=>r.fresh+r.recur)); const yCount=v=>m.t+h-scale(v,0,max,0,h), yPct=v=>m.t+h-scale(v,0,100,0,h);
+  [0,25,50,75,100].forEach(v=>{const y=yPct(v); t(svg,v===100?'100%':v+'%',648,y+4,{fill:'#667085','font-size':'10'});});
+  for(let i=0;i<=4;i++){const v=max*i/4,y=yCount(v);svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));t(svg,String(Math.round(v)),12,y+4,{fill:'#667085','font-size':'11'});}
+  let pts='';
+  rows.forEach((r,idx)=>{
+    const x=m.l+idx*(w/rows.length)+(w/rows.length-bw)/2;
+    const yFresh=yCount(r.fresh), yTotal=yCount(r.fresh+r.recur);
+    const rect1=el('rect',{x,y:yFresh,width:bw,height:yCount(0)-yFresh,rx:5,fill:'#3275ff'});
+    const rect2=el('rect',{x,y:yTotal,width:bw,height:yFresh-yTotal,rx:5,fill:'#ff8a2a'});
+    addHover(rect1,()=>`<strong>${r.week}</strong><br>初出: ${r.fresh}`); addHover(rect2,()=>`<strong>${r.week}</strong><br>再発: ${r.recur}<br>再発率: ${r.rate.toFixed(1)}%`);
+    svg.appendChild(rect1); svg.appendChild(rect2);
+    const lx=x+bw/2, ly=yPct(r.rate); pts+=`${lx},${ly} `;
+    svg.appendChild(el('circle',{cx:lx,cy:ly,r:4,fill:'#111827',stroke:'#fff','stroke-width':'1.5'}));
+    t(svg,r.week.slice(5),x-8,m.t+h+22,{fill:'#667085','font-size':'10'});
+  });
+  svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:'#111827','stroke-width':'2.5'}));
+}
+
+function renderBubbleMatrix(){
+  const svg=createSvg(document.getElementById('bubbleMatrixChart'),680,300),topScripts=topEntries(groupCount(data,d=>d.script),6).map(d=>d[0]),topExits=topEntries(groupCount(data,d=>d.exitCode),5).map(d=>d[0]);
+  const counts=[]; topScripts.forEach(s=>topExits.forEach(e=>counts.push(data.filter(r=>r.script===s&&r.exitCode===e).length)));
+  const max=Math.max(...counts,1),m={t:34,l:128,r:20,b:28},cw=90,ch=34;
+  topExits.forEach((e,i)=>t(svg,e,m.l+i*cw+30,22,{fill:'#667085','font-size':'12','font-weight':'700'}));
+  topScripts.forEach((s,row)=>{
+    t(svg,s.replace('.ps1',''),8,m.t+row*ch+20,{fill:'#667085','font-size':'11'});
+    topExits.forEach((e,col)=>{
+      const v=data.filter(r=>r.script===s&&r.exitCode===e).length;
+      const r=scale(v,0,max,2,15);
+      const c=el('circle',{cx:m.l+col*cw+34,cy:m.t+row*ch+16,r,fill:colorByIndex(col),opacity:'0.78'});
+      addHover(c,()=>`<strong>${s}</strong><br>ExitCode ${e}<br>件数: ${v}`);svg.appendChild(c);
+    });
+  });
+}
+
+function renderCumulative(){
+  const svg=createSvg(document.getElementById('cumulativeChart'),680,340),m={t:24,r:24,b:38,l:46};
+  const today=new Date(); today.setHours(0,0,0,0);
+  const currentMonthStart=new Date(today.getFullYear(),today.getMonth(),1);
+  const prevMonthStart=new Date(today.getFullYear(),today.getMonth()-1,1);
+  const elapsedDays=today.getDate();
+  const currDays=[], prevDays=[];
+  for(let i=0;i<elapsedDays;i++){
+    const d1=new Date(currentMonthStart); d1.setDate(currentMonthStart.getDate()+i); currDays.push(fmtDate(d1));
+    const d2=new Date(prevMonthStart); d2.setDate(prevMonthStart.getDate()+i); prevDays.push(fmtDate(d2));
+  }
+  const currCounts=groupCount(data.filter(r=>currDays.includes(r.occurredDay)),r=>r.occurredDay);
+  const prevCounts=groupCount(data.filter(r=>prevDays.includes(r.occurredDay)),r=>r.occurredDay);
+  let run1=0, run2=0;
+  const currVals=currDays.map(d=>{run1+=(currCounts.get(d)||0); return run1;});
+  const prevVals=prevDays.map(d=>{run2+=(prevCounts.get(d)||0); return run2;});
+  const max=Math.max(...currVals,...prevVals,5),w=680-m.l-m.r,h=340-m.t-m.b;
+  for(let i=0;i<=4;i++){const y=m.t+h-h*i/4;svg.appendChild(el('line',{x1:m.l,y1:y,x2:m.l+w,y2:y,stroke:'#edf2fa'}));t(svg,String(Math.round(max*i/4)),10,y+4,{fill:'#667085','font-size':'11'});}
+  function drawSeries(vals,color,label){
+    let pts=''; vals.forEach((v,i)=>{const x=m.l+i*(w/(vals.length-1||1)),y=m.t+h-scale(v,0,max,0,h); pts+=`${x},${y} `;
+      if(i%5===0||i===vals.length-1)t(svg,String(i+1),x-4,m.t+h+22,{fill:'#667085','font-size':'10'});
+    });
+    svg.appendChild(el('polyline',{points:pts,fill:'none',stroke:color,'stroke-width':'3'}));
+    const lastX=m.l+(vals.length-1)*(w/(vals.length-1||1)), lastY=m.t+h-scale(vals[vals.length-1],0,max,0,h);
+    t(svg,label,lastX-40,lastY-10,{fill:color,'font-size':'12','font-weight':'700'});
+  }
+  drawSeries(prevVals,'#8a63f8','前月同期間');
+  drawSeries(currVals,'#3275ff','今月');
+}
+
+try{
+  renderKpis();
+  renderLine();
+  renderPareto();
+  renderCalendar();
+  renderHeatmap();
+  renderSankey();
+  renderSunburst();
+  renderBump();
+  renderDumbbell();
+  renderControl();
+  renderMini();
+  renderDowHour();
+  renderStackedBar();
+  renderTopSpark();
+  renderUniqueUsers();
+  renderTreemap();
+  renderStacked100();
+  renderEventPlot();
+  renderRecurrence();
+  renderBubbleMatrix();
+  renderCumulative();
+  updateRuntimeStatus();
+}catch(e){
+  runtimeErrors++;
+  updateRuntimeStatus();
+  console.error(e);
+}
+</script>
+</body>
+</html>
